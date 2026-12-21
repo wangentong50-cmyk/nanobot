@@ -342,6 +342,42 @@ def test_env_proxy_helpers_and_contains_internal_url(monkeypatch) -> None:
     assert not contains_internal_url("echo hello && ls -la")
 
 
+def test_contains_internal_url_delegates_dns_only_for_proxied_urls(monkeypatch) -> None:
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.example:8080")
+    monkeypatch.setenv("NO_PROXY", "direct.example")
+
+    with patch(
+        "nanobot.security.network.socket.getaddrinfo",
+        side_effect=socket.gaierror("local DNS unavailable"),
+    ):
+        # The proxy owns DNS for this host, so a local lookup failure is not
+        # evidence of an internal target.
+        assert not contains_internal_url("curl https://api.github.com/repos/example/project")
+        # NO_PROXY hosts still need local DNS, including in a mixed command.
+        assert contains_internal_url("curl https://direct.example/data")
+        assert contains_internal_url(
+            "curl https://api.github.com/repos/example/project https://direct.example/data"
+        )
+        # Locally identifiable private targets stay blocked behind a proxy.
+        assert contains_internal_url("curl https://169.254.169.254/latest/meta-data/")
+        assert contains_internal_url("curl https://localhost/secret")
+
+    # A host that does resolve locally to a private address stays blocked.
+    with patch(
+        "nanobot.security.network.socket.getaddrinfo",
+        _fake_resolve("api.github.com", ["10.0.0.5"]),
+    ):
+        assert contains_internal_url("curl https://api.github.com/repos/example/project")
+
+    monkeypatch.delenv("HTTPS_PROXY")
+    monkeypatch.delenv("NO_PROXY")
+    with patch(
+        "nanobot.security.network.socket.getaddrinfo",
+        side_effect=socket.gaierror("local DNS unavailable"),
+    ):
+        assert contains_internal_url("curl https://api.github.com/repos/example/project")
+
+
 def test_ssrf_whitelist_cgnat_behavior() -> None:
     with patch("nanobot.security.network.socket.getaddrinfo", _fake_resolve("ts.local", ["100.100.1.1"])):
         ok, _ = validate_url_target("http://ts.local/api")
