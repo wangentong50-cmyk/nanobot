@@ -48,6 +48,20 @@ def test_load_config_defaults_env_resolution_and_legacy_cleanup(
         assert saved["providers"]["custom"]["apiBase"] == "http://model:8000/v1"
 
 
+def test_load_config_accepts_utf8_bom(tmp_path) -> None:
+    # Windows PowerShell 5.1 writes config files with a UTF-8 BOM.
+    bom_path = tmp_path / "bom_config.json"
+    payload = json.dumps({"gateway": {"port": 18793, "heartbeat": {"enabled": True}}})
+    bom_path.write_bytes(b"\xef\xbb\xbf" + payload.encode("utf-8"))
+
+    config = load_config(bom_path)
+    assert config.gateway.port == 18793
+
+    save_config(config, bom_path)
+    saved = json.loads(bom_path.read_text(encoding="utf-8"))
+    assert saved["gateway"]["heartbeat"] == {"enabled": True}
+
+
 def test_load_config_fails_fast_on_invalid_json_root_and_schema(tmp_path) -> None:
     bad_json = tmp_path / "bad_json.json"
     bad_json.write_text("{broken json", encoding="utf-8")
