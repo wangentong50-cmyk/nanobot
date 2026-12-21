@@ -347,9 +347,16 @@ class PinnedDNSAsyncTransport(httpx.AsyncBaseTransport):
 
 
 def contains_internal_url(command: str, *, allow_loopback: bool = False) -> bool:
+    # Decide per URL: NO_PROXY may exclude some hosts in the same command,
+    # and only proxied hosts may delegate DNS resolution to the proxy.
+    routes = ProxyRoutes()
     for m in _URL_RE.finditer(command):
         url = m.group(0)
-        ok, _ = validate_url_target(url, allow_loopback=allow_loopback)
+        ok, _ = validate_url_target(
+            url,
+            allow_loopback=allow_loopback,
+            trust_remote_dns=routes.proxy_for(url) is not None,
+        )
         if not ok:
             return True
     return False
